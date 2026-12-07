@@ -1,0 +1,14 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iOS simulator target
+        run: xcodebuild -project ios/MurMessages.xcodeproj -scheme MurMessages -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
