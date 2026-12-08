@@ -42,9 +42,17 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         database = new MobileDbHelper(this);
         NotificationHelper.createChannel(this);
+        saveIncomingWall(getIntent());
         theme = SeasonTheme.load(this);
         buildUi();
         askForNotifications();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (saveIncomingWall(intent)) showToast("Mur invité ajouté dans Mes murs");
     }
 
     private void buildUi() {
@@ -80,6 +88,10 @@ public class MainActivity extends Activity {
         TextView subtitle = label(theme.title + "  •  une identité différente à chaque message", 14, soften(theme.text), Typeface.NORMAL);
         subtitle.setLineSpacing(0, 1.15f);
         page.addView(subtitle, fullWidth(dp(18)));
+
+        Button savedWallsButton = button("Mes murs invités  ›", theme.surface, theme.accent);
+        savedWallsButton.setOnClickListener(view -> showWallLibrary());
+        page.addView(savedWallsButton, fullWidth(dp(16)));
 
         LinearLayout composerCard = card(theme.surface);
         TextView composerTitle = label("Écrire anonymement", 18, theme.text, Typeface.BOLD);
@@ -126,6 +138,114 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.addView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+    }
+
+    private boolean saveIncomingWall(Intent intent) {
+        if (intent == null || intent.getData() == null) return false;
+        Uri data = intent.getData();
+        String wallUrl = null;
+        if ("murmessages".equalsIgnoreCase(data.getScheme())) wallUrl = data.getQueryParameter("url");
+        else if (SavedWallStore.isWallUrl(data.toString())) wallUrl = data.toString();
+        return wallUrl != null && SavedWallStore.add(this, wallUrl, SavedWallStore.titleFor(wallUrl));
+    }
+
+    private void showWallLibrary() {
+        getWindow().setStatusBarColor(theme.background);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(18), dp(20), dp(18), dp(32));
+        page.setBackgroundColor(theme.background);
+
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = button("‹", theme.surface, theme.text);
+        back.setOnClickListener(view -> buildUi());
+        heading.addView(back, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        TextView title = label("Mes murs invités", 27, theme.text, Typeface.BOLD);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        titleParams.setMargins(dp(12), 0, 0, 0);
+        heading.addView(title, titleParams);
+        Button add = button("＋", theme.accent, theme.text == Color.WHITE ? Color.WHITE : theme.text);
+        add.setContentDescription("Ajouter un lien de mur");
+        add.setOnClickListener(view -> showAddWallDialog());
+        heading.addView(add, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        page.addView(heading, fullWidth(dp(12)));
+
+        TextView helper = label("Enregistre le lien reçu par invitation : il restera disponible ici après fermeture de l’application.", 14, soften(theme.text), Typeface.NORMAL);
+        helper.setLineSpacing(0, 1.15f);
+        page.addView(helper, fullWidth(dp(18)));
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        List<SavedWallStore.WallLink> walls = SavedWallStore.list(this);
+        if (walls.isEmpty()) {
+            LinearLayout empty = card(theme.surface);
+            TextView emptyText = label("Aucun mur enregistré pour le moment. Utilise le bouton + ou le bouton d’invitation sur le site.", 16, theme.text, Typeface.NORMAL);
+            emptyText.setLineSpacing(0, 1.15f);
+            empty.addView(emptyText, fullWidth(dp(20)));
+            list.addView(empty, fullWidth(0));
+        } else {
+            for (SavedWallStore.WallLink wall : walls) addSavedWallCard(list, wall);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        page.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(page);
+    }
+
+    private void addSavedWallCard(LinearLayout list, SavedWallStore.WallLink wall) {
+        LinearLayout item = card(theme.surface);
+        TextView title = label(wall.title, 18, theme.text, Typeface.BOLD);
+        item.addView(title, fullWidth(0));
+        TextView url = label(wall.url, 12, soften(theme.text), Typeface.NORMAL);
+        url.setSingleLine(true);
+        item.addView(url, fullWidth(dp(10)));
+        LinearLayout actions = new LinearLayout(this);
+        Button open = button("Ouvrir", theme.accent, theme.text == Color.WHITE ? Color.WHITE : theme.text);
+        open.setOnClickListener(view -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(wall.url))); }
+            catch (Exception ignored) { showToast("Impossible d’ouvrir ce lien"); }
+        });
+        actions.addView(open, new LinearLayout.LayoutParams(0, dp(44), 1));
+        Button remove = button("Retirer", theme.background, theme.text);
+        remove.setOnClickListener(view -> {
+            SavedWallStore.remove(this, wall.url);
+            showWallLibrary();
+        });
+        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+        removeParams.setMargins(dp(8), 0, 0, 0);
+        actions.addView(remove, removeParams);
+        item.addView(actions, fullWidth(0));
+        list.addView(item, fullWidth(dp(12)));
+    }
+
+    private void showAddWallDialog() {
+        EditText input = new EditText(this);
+        input.setHint("https://mur-message.vercel.app/mon-mur");
+        input.setSingleLine(true);
+        int padding = dp(20);
+        input.setPadding(padding, dp(8), padding, dp(8));
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Ajouter un mur invité")
+                .setMessage("Colle le lien reçu par la personne qui t’a invité.")
+                .setView(input)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String url = input.getText().toString().trim();
+            if (!SavedWallStore.add(this, url, SavedWallStore.titleFor(url))) {
+                input.setError("Lien de mur invalide");
+                return;
+            }
+            dialog.dismiss();
+            showWallLibrary();
+        }));
+        dialog.show();
+    }
+
+    private void showToast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     private void renderMessages() {

@@ -70,6 +70,7 @@ struct ContentView: View {
     @State private var draft = ""
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var photoData: Data?
+    @State private var showWallLibrary = false
 
     private var theme: SeasonTheme { themeKey == "auto" ? .automatic() : .from(key: themeKey) }
     private var messages: [MobileMessage] {
@@ -84,6 +85,8 @@ struct ContentView: View {
                     HStack(alignment: .center) {
                         Text("Mur de Messages").font(.system(size: 31, weight: .bold, design: .rounded)).foregroundStyle(theme.text)
                         Spacer()
+                        Button("Mes murs") { showWallLibrary = true }
+                            .buttonStyle(PillButtonStyle(background: theme.surface, foreground: theme.accent))
                         Button("Thème") { cycleTheme() }
                             .buttonStyle(PillButtonStyle(background: theme.accent, foreground: theme.text))
                     }
@@ -117,6 +120,12 @@ struct ContentView: View {
         .task { await NotificationManager.shared.requestPermission() }
         .onChange(of: selectedPhoto) { _, item in
             Task { photoData = try? await item?.loadTransferable(type: Data.self) }
+        }
+        .sheet(isPresented: $showWallLibrary) { WallLibraryView(theme: theme) }
+        .onOpenURL { url in
+            guard let wallURL = incomingWallURL(url) else { return }
+            SavedWallStore.save(url: wallURL, title: wallTitle(for: wallURL))
+            showWallLibrary = true
         }
     }
 
@@ -170,6 +179,106 @@ struct ContentView: View {
         let keys = ["auto", "classique", "noel", "paques", "rose", "bleu", "ete", "printemps", "automne"]
         themeKey = keys[(keys.firstIndex(of: themeKey).map { ($0 + 1) % keys.count }) ?? 0]
     }
+}
+
+struct SavedWall: Codable, Identifiable, Equatable {
+    let id: String
+    let url: String
+    let title: String
+    let addedAt: Date
+}
+
+enum SavedWallStore {
+    static let key = "mur_saved_walls"
+
+    static func list(from raw: String) -> [SavedWall] {
+        guard let data = raw.data(using: .utf8), let value = try? JSONDecoder().decode([SavedWall].self, from: data) else { return [] }
+        return value
+    }
+
+    static func encode(_ walls: [SavedWall]) -> String {
+        guard let data = try? JSONEncoder().encode(walls), let value = String(data: data, encoding: .utf8) else { return "[]" }
+        return value
+    }
+
+    static func save(url: String, title: String) {
+        var walls = list(from: UserDefaults.standard.string(forKey: key) ?? "[]")
+        walls.removeAll { $0.url == url }
+        walls.insert(SavedWall(id: url, url: url, title: title.isEmpty ? "Mur invité" : title, addedAt: Date()), at: 0)
+        UserDefaults.standard.set(encode(walls), forKey: key)
+    }
+
+    static func remove(url: String) {
+        var walls = list(from: UserDefaults.standard.string(forKey: key) ?? "[]")
+        walls.removeAll { $0.url == url }
+        UserDefaults.standard.set(encode(walls), forKey: key)
+    }
+}
+
+struct WallLibraryView: View {
+    let theme: SeasonTheme
+    @AppStorage(SavedWallStore.key) private var rawWalls = "[]"
+    @State private var link = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private var walls: [SavedWall] { SavedWallStore.list(from: rawWalls) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Enregistre le lien reçu par invitation. Il restera disponible ici après fermeture de l’application.")
+                        .font(.subheadline).foregroundStyle(theme.text.opacity(0.72))
+                    HStack {
+                        TextField("Lien du mur invité", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Ajouter") { add() }.buttonStyle(PillButtonStyle(background: theme.accent, foreground: theme.text))
+                    }
+                }
+                if walls.isEmpty {
+                    Text("Aucun mur enregistré pour le moment.").foregroundStyle(theme.text.opacity(0.72))
+                } else {
+                    Section("Mes invitations") {
+                        ForEach(walls) { wall in
+                            VStack(alignment: .leading, spacing: 7) {
+                                Text(wall.title).font(.headline).foregroundStyle(theme.text)
+                                Text(wall.url).font(.caption).foregroundStyle(theme.text.opacity(0.6)).lineLimit(1)
+                                HStack {
+                                    Link("Ouvrir le mur", destination: URL(string: wall.url)!)
+                                    Spacer()
+                                    Button("Retirer") { SavedWallStore.remove(url: wall.url); rawWalls = UserDefaults.standard.string(forKey: SavedWallStore.key) ?? "[]" }
+                                        .font(.caption).foregroundStyle(.red)
+                                }
+                            }.padding(.vertical, 5)
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(theme.background)
+            .navigationTitle("Mes murs invités")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } } }
+        }
+        .tint(theme.accent)
+    }
+
+    private func add() {
+        let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), ["https", "http"].contains(url.scheme?.lowercased()), url.host != nil else { return }
+        SavedWallStore.save(url: trimmed, title: wallTitle(for: trimmed))
+        rawWalls = UserDefaults.standard.string(forKey: SavedWallStore.key) ?? "[]"
+        link = ""
+    }
+}
+
+private func incomingWallURL(_ url: URL) -> String? {
+    if url.scheme?.lowercased() == "murmessages" { return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value }
+    if url.scheme?.lowercased() == "https" || url.scheme?.lowercased() == "http" { return url.absoluteString }
+    return nil
+}
+
+private func wallTitle(for url: String) -> String {
+    let path = URL(string: url)?.path.split(separator: "/").last.map(String.init) ?? ""
+    return path.isEmpty ? "Mur invité" : path.replacingOccurrences(of: "-", with: " ")
 }
 
 struct MessageCard: View {
