@@ -5,9 +5,13 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.media.ExifInterface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,6 +32,9 @@ import android.widget.Toast;
 
 import java.util.List;
 import java.util.Map;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 
 public class MainActivity extends Activity {
     private static final int PICK_IMAGE = 2001;
@@ -347,15 +354,50 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        selectedPhoto = data.getData();
         try {
-            getContentResolver().takePersistableUriPermission(selectedPhoto, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (Exception ignored) {
+            selectedPhoto = sanitizePhoto(data.getData());
+            if (selectedPreview != null) {
+                selectedPreview.setImageURI(selectedPhoto);
+                selectedPreview.setVisibility(View.VISIBLE);
+            }
+        } catch (Exception error) {
+            selectedPhoto = null;
+            Toast.makeText(this, "Impossible d’anonymiser cette photo. Choisis-en une autre.", Toast.LENGTH_LONG).show();
         }
-        if (selectedPreview != null) {
-            selectedPreview.setImageURI(selectedPhoto);
-            selectedPreview.setVisibility(View.VISIBLE);
+    }
+
+    private Uri sanitizePhoto(Uri source) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContentResolver().openInputStream(source)) { BitmapFactory.decodeStream(input, null, bounds); }
+        int sample = 1;
+        while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        Bitmap bitmap;
+        try (InputStream input = getContentResolver().openInputStream(source)) { bitmap = BitmapFactory.decodeStream(input, null, options); }
+        if (bitmap == null) throw new IllegalArgumentException("Image invalide");
+        try (InputStream input = getContentResolver().openInputStream(source)) {
+            ExifInterface exif = new ExifInterface(input);
+            int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            Matrix matrix = new Matrix();
+            if (orientation == ExifInterface.ORIENTATION_ROTATE_90) matrix.postRotate(90);
+            else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) matrix.postRotate(180);
+            else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) matrix.postRotate(270);
+            else if (orientation == ExifInterface.ORIENTATION_FLIP_HORIZONTAL) matrix.preScale(-1, 1);
+            if (!matrix.isIdentity()) {
+                Bitmap oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
+                if (oriented != bitmap) bitmap.recycle();
+                bitmap = oriented;
+            }
         }
+        File directory = new File(getFilesDir(), "anonymous-photos");
+        if (!directory.exists() && !directory.mkdirs()) throw new IllegalStateException("Dossier indisponible");
+        File destination = new File(directory, java.util.UUID.randomUUID() + ".jpg");
+        try (FileOutputStream output = new FileOutputStream(destination)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) throw new IllegalStateException("Encodage impossible");
+        } finally { bitmap.recycle(); }
+        return Uri.fromFile(destination);
     }
 
     private void askForNotifications() {

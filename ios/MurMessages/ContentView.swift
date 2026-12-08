@@ -132,7 +132,10 @@ struct ContentView: View {
         }
         .task { await NotificationManager.shared.requestPermission() }
         .onChange(of: selectedPhoto) { _, item in
-            Task { photoData = try? await item?.loadTransferable(type: Data.self) }
+            Task {
+                guard let raw = try? await item?.loadTransferable(type: Data.self) else { photoData = nil; return }
+                photoData = Self.anonymizedJPEG(raw)
+            }
         }
         .sheet(isPresented: $showWallLibrary) { WallLibraryView(theme: theme) }
         .onOpenURL { url in
@@ -177,6 +180,17 @@ struct ContentView: View {
         photoData = nil
         selectedPhoto = nil
         NotificationManager.shared.notifyPublished()
+    }
+
+    private static func anonymizedJPEG(_ data: Data) -> Data? {
+        guard let source = UIImage(data: data), source.size.width > 0, source.size.height > 0 else { return nil }
+        let maxSide: CGFloat = 1600
+        let scale = min(1, maxSide / max(source.size.width, source.size.height))
+        let size = CGSize(width: max(1, source.size.width * scale), height: max(1, source.size.height * scale))
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let normalized = renderer.image { _ in source.draw(in: CGRect(origin: .zero, size: size)) }
+        // Re-rendering into a new bitmap and exporting JPEG omits the original EXIF/GPS metadata.
+        return normalized.jpegData(compressionQuality: 0.82)
     }
 
     private func react(to message: MobileMessage, with emoji: String) {

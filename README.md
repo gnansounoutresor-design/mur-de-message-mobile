@@ -9,6 +9,7 @@ Cette version est une vraie application mobile séparée du site web. Elle poss�
 - classement par nombre de réactions ;
 - réactions multiples avec le bouton `+` ;
 - ajout de photos depuis la galerie ;
+- anonymisation des photos à la sélection : réencodage/redimensionnement en JPEG sans métadonnées EXIF/GPS, stockage local Android dans le dossier privé de l’app ;
 - thèmes automatiques par période (Noël, Pâques, printemps, été, automne, Octobre rose, Novembre bleu) avec décorations ;
 - sélection manuelle d'un thème ;
 - notifications locales après publication ;
