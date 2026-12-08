@@ -6,7 +6,7 @@ Le dossier `backend/` décrit une nouvelle base Supabase réservée à l'applica
 
 1. Créer un nouveau projet Supabase, par exemple `mur-messages-mobile`.
 2. Ouvrir **SQL Editor** et exécuter `supabase/migrations/001_mobile_app.sql`.
-3. Créer un bucket Storage `mobile-photos` pour les images. En production, il est recommandé de remplacer l'upload public par une Edge Function qui émet des URLs signées.
+3. Exécuter ensuite `supabase/migrations/002_mobile_photos.sql` pour créer le bucket Storage `mobile-photos` et ses règles d'upload/lecture. En production, il est recommandé de remplacer l'upload public par une Edge Function qui émet des URLs signées.
 4. Renseigner l'URL Supabase et la clé publishable dans la configuration native de l'application. Ne jamais embarquer la clé secrète/service-role dans Android ou iOS.
 
 ## Notifications
