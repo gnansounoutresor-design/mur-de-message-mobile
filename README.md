@@ -18,7 +18,9 @@ Cette version est une vraie application mobile séparée du site web. Elle poss�
 
 ## Android
 
-Ouvre le dossier dans Android Studio puis lance `app`. Le projet se compile avec Android 8.0 (API 26) ou plus récent. Pour installer l'APK debug :
+Ouvre le dossier dans Android Studio puis lance `app`. Le projet se compile avec Android 8.0 (API 26) ou plus récent. Le projet contient aussi `admin-app`, une application Android distincte qui ouvre le panneau privé du site après saisie du lien d’administration ; l’accès reste protégé par le serveur et le code admin. Distribue son APK uniquement à l’admin. Compilation : `gradlew.bat :admin-app:assembleRelease`.
+
+L’application Android publique et l’application admin activent le verrouillage système des captures et enregistrements d’écran (`FLAG_SECURE`) et désactivent les sauvegardes Android. Pour installer l’APK public debug :
 
 ```powershell
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -33,6 +35,8 @@ Ouvre `ios/MurMessages.xcodeproj` sur macOS avec Xcode 15 ou supérieur. La cibl
 Le schéma Supabase séparé se trouve dans `backend/supabase/migrations/001_mobile_app.sql`. Il contient les murs, messages, photos, réactions et appareils de notification. Il faut créer un nouveau projet Supabase pour l'utiliser ; aucun secret de la base ne doit être placé dans l'application.
 
 Les notifications distantes nécessitent ensuite Firebase Cloud Messaging (Android), APNs (iOS) et une fonction serveur. Les notifications locales sont déjà fonctionnelles dans les deux clients.
+
+La version iOS signale son interface comme sensible pour les aperçus système et masque le contenu pendant les captures vidéo. iOS ne fournit pas de moyen fiable à une application pour bloquer une capture d’écran manuelle. Le site bloque le menu contextuel et le glisser-déposer directs sur les photos, mais tout navigateur permet toujours de photographier l’écran ou de récupérer une image déjà reçue par le navigateur ; cette protection décourage seulement le téléchargement ordinaire.
 
 ## Retrouver une invitation
 

@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 import PhotosUI
 import UserNotifications
+import Combine
+import UIKit
 
 @Model
 final class MobileMessage {
@@ -71,6 +73,7 @@ struct ContentView: View {
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var photoData: Data?
     @State private var showWallLibrary = false
+    @StateObject private var screenPrivacy = ScreenPrivacyMonitor()
 
     private var theme: SeasonTheme { themeKey == "auto" ? .automatic() : .from(key: themeKey) }
     private var messages: [MobileMessage] {
@@ -117,6 +120,16 @@ struct ContentView: View {
             .toolbarColorScheme(theme.key == "noel" ? .dark : .light, for: .navigationBar)
         }
         .tint(theme.accent)
+        .privacySensitive()
+        .overlay {
+            if screenPrivacy.isCaptured {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    Text("Contenu masqué pendant l’enregistrement d’écran")
+                        .font(.headline).foregroundStyle(.white).multilineTextAlignment(.center).padding(28)
+                }
+            }
+        }
         .task { await NotificationManager.shared.requestPermission() }
         .onChange(of: selectedPhoto) { _, item in
             Task { photoData = try? await item?.loadTransferable(type: Data.self) }
@@ -178,6 +191,18 @@ struct ContentView: View {
     private func cycleTheme() {
         let keys = ["auto", "classique", "noel", "paques", "rose", "bleu", "ete", "printemps", "automne"]
         themeKey = keys[(keys.firstIndex(of: themeKey).map { ($0 + 1) % keys.count }) ?? 0]
+    }
+}
+
+@MainActor
+final class ScreenPrivacyMonitor: ObservableObject {
+    @Published var isCaptured = UIScreen.screens.contains(where: \.isCaptured)
+    private var timer: AnyCancellable?
+
+    init() {
+        timer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { [weak self] _ in
+            self?.isCaptured = UIScreen.screens.contains(where: \.isCaptured)
+        }
     }
 }
 
