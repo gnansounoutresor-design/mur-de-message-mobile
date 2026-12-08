@@ -16,6 +16,10 @@
 	<string>1</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choisis une photo à partager sur ton mur.</string>
+	<key>NSUserNotificationsUsageDescription</key>
+	<string>Reçois les notifications de ton mur de messages.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

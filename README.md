@@ -1,28 +1,33 @@
-# Mur de Messages — applications Android et iOS
+# Mur de Messages — application mobile autonome
 
-Applications mobiles séparées du site web. Elles conservent le mur et les règles existantes en utilisant l’URL publique officielle : pseudo anonyme, publication, réactions, temps réel, murs personnels et partage restent gérés par le serveur.
+Cette version est une vraie application mobile séparée du site web. Elle possède son propre stockage local, son propre design et un schéma de base cloud indépendant dans `backend/`.
 
-## Ouvrir dans Android Studio
+## Fonctionnalités natives
 
-1. Ouvre le dossier `mur-de-message-mobile` dans Android Studio.
-2. Attends la synchronisation Gradle.
-3. Lance l’émulateur ou branche un téléphone Android 8.0 (API 26) ou plus récent.
-4. Exécute la configuration `app`.
+- écran rapide sans WebView ni dépendance au site web ;
+- pseudo aléatoire à chaque publication ;
+- classement par nombre de réactions ;
+- réactions multiples avec le bouton `+` ;
+- ajout de photos depuis la galerie ;
+- thèmes automatiques par période (Noël, Pâques, printemps, été, automne, Octobre rose, Novembre bleu) avec décorations ;
+- sélection manuelle d'un thème ;
+- notifications locales après publication ;
+- base locale SQLite sur Android et SwiftData sur iOS.
 
-Le projet utilise le SDK Android 37 installé avec Android Studio. Il ne contient aucune clé secrète : l’application ne connaît que l’URL publique `https://mur-message.vercel.app/`.
+## Android
+
+Ouvre le dossier dans Android Studio puis lance `app`. Le projet se compile avec Android 8.0 (API 26) ou plus récent. Pour installer l'APK debug :
+
+```powershell
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
 ## iOS
 
-Le dossier `ios/` contient le projet Xcode SwiftUI avec la même expérience connectée au backend : `WKWebView` sécurisé, liens profonds HTTPS, partage natif et rechargement. Ouvre `ios/MurMessages.xcodeproj` sur macOS avec Xcode 15 ou supérieur, puis lance la cible `MurMessages` sur un simulateur ou un iPhone. Le workflow GitHub Actions `iOS build` vérifie automatiquement la compilation sur macOS.
+Ouvre `ios/MurMessages.xcodeproj` sur macOS avec Xcode 15 ou supérieur. La cible utilise SwiftUI et SwiftData et demande iOS 17 ou plus récent. Le workflow GitHub Actions `iOS build` vérifie la compilation sur macOS.
 
-La signature, l’archive IPA et la publication App Store nécessitent un Mac, un compte Apple Developer et les certificats Apple. Aucun secret Turso, Supabase ou Vercel ne doit être ajouté dans l’application.
+## Base cloud indépendante
 
-## Version 1
+Le schéma Supabase séparé se trouve dans `backend/supabase/migrations/001_mobile_app.sql`. Il contient les murs, messages, photos, réactions et appareils de notification. Il faut créer un nouveau projet Supabase pour l'utiliser ; aucun secret de la base ne doit être placé dans l'application.
 
-- Affichage mobile du mur existant dans une WebView sécurisée HTTPS.
-- Stockage local du pseudo et des préférences via le stockage du site.
-- Navigation arrière Android, liens externes ouverts dans le navigateur et partage natif.
-- Liens profonds HTTPS vers le mur et les murs personnels.
-- Même backend et mêmes données sur Android et iOS ; l’application ne duplique pas la base et ne peut pas contourner l’administration.
-
-Une prochaine version peut ajouter des notifications push et des écrans 100 % natifs, mais cela nécessite Firebase/APNs, des comptes de publication et une gestion de certificats séparés.
+Les notifications distantes nécessitent ensuite Firebase Cloud Messaging (Android), APNs (iOS) et une fonction serveur. Les notifications locales sont déjà fonctionnelles dans les deux clients.

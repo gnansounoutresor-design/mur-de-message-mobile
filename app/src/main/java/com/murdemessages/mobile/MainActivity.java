@@ -1,90 +1,294 @@
 package com.murdemessages.mobile;
 
-import android.annotation.SuppressLint;
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Bitmap;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
 import android.view.View;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.Button;
-import android.widget.ProgressBar;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+import java.util.Map;
 
 public class MainActivity extends Activity {
-    private static final String HOME_URL = "https://mur-message.vercel.app/";
-    private WebView webView;
-    private ProgressBar progress;
+    private static final int PICK_IMAGE = 2001;
+    private MobileDbHelper database;
+    private LinearLayout messagesContainer;
+    private EditText composer;
+    private ImageView selectedPreview;
+    private Uri selectedPhoto;
+    private SeasonTheme theme;
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-        webView = findViewById(R.id.webView);
-        progress = findViewById(R.id.progress);
-        Button shareButton = findViewById(R.id.shareButton);
-        shareButton.setOnClickListener(view -> shareCurrentPage());
+        database = new MobileDbHelper(this);
+        NotificationHelper.createChannel(this);
+        theme = SeasonTheme.load(this);
+        buildUi();
+        askForNotifications();
+    }
 
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setDisplayZoomControls(false);
-        settings.setSupportMultipleWindows(false);
+    private void buildUi() {
+        getWindow().setStatusBarColor(theme.background);
+        getWindow().getDecorView().setSystemUiVisibility(theme.text == Color.WHITE ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                if ("https".equals(uri.getScheme()) && "mur-message.vercel.app".equals(uri.getHost())) return false;
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                return true;
-            }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(theme.background);
 
-            @Override
-            public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                progress.setVisibility(View.VISIBLE);
-            }
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(18), dp(20), dp(18), dp(32));
+        scroll.addView(page);
 
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                progress.setVisibility(View.GONE);
-            }
+        TextView decoration = label(theme.decoration, 22, theme.accent, Typeface.NORMAL);
+        page.addView(decoration, fullWidth(0));
 
-            @Override
-            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) progress.setVisibility(View.GONE);
-            }
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label("Mur de Messages", 30, theme.text, Typeface.BOLD);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        Button themeButton = button("Thème", theme.accent, theme.text == Color.WHITE ? Color.WHITE : theme.text);
+        themeButton.setOnClickListener(view -> {
+            String next = SeasonTheme.nextKey(this);
+            getSharedPreferences("mur_mobile_preferences", MODE_PRIVATE).edit().putString("theme", next).apply();
+            theme = SeasonTheme.load(this);
+            buildUi();
         });
-        webView.setWebChromeClient(new WebChromeClient());
-        webView.loadUrl(resolveStartUrl(getIntent()));
+        titleRow.addView(themeButton);
+        page.addView(titleRow, fullWidth(dp(12)));
+
+        TextView subtitle = label(theme.title + "  •  une identité différente à chaque message", 14, soften(theme.text), Typeface.NORMAL);
+        subtitle.setLineSpacing(0, 1.15f);
+        page.addView(subtitle, fullWidth(dp(18)));
+
+        LinearLayout composerCard = card(theme.surface);
+        TextView composerTitle = label("Écrire anonymement", 18, theme.text, Typeface.BOLD);
+        composerCard.addView(composerTitle, fullWidth(0));
+        composer = new EditText(this);
+        composer.setHint("Écris quelque chose de positif…");
+        composer.setTextColor(theme.text);
+        composer.setHintTextColor(soften(theme.text));
+        composer.setGravity(Gravity.TOP | Gravity.START);
+        composer.setMinLines(3);
+        composer.setPadding(dp(12), dp(10), dp(12), dp(10));
+        composer.setBackground(round(soften(theme.background), dp(12)));
+        composerCard.addView(composer, fullWidth(dp(10)));
+
+        LinearLayout composerActions = new LinearLayout(this);
+        composerActions.setGravity(Gravity.CENTER_VERTICAL);
+        Button photoButton = button("＋ Photo", theme.background, theme.accent);
+        photoButton.setOnClickListener(view -> openPhotoPicker());
+        composerActions.addView(photoButton, new LinearLayout.LayoutParams(0, dp(46), 1));
+        Button publish = button("Publier", theme.accent, theme.text == Color.WHITE ? Color.WHITE : theme.text);
+        publish.setOnClickListener(view -> publishMessage());
+        LinearLayout.LayoutParams publishParams = new LinearLayout.LayoutParams(0, dp(46), 1);
+        publishParams.setMargins(dp(8), 0, 0, 0);
+        composerActions.addView(publish, publishParams);
+        composerCard.addView(composerActions, fullWidth(dp(10)));
+
+        selectedPreview = new ImageView(this);
+        selectedPreview.setAdjustViewBounds(true);
+        selectedPreview.setMaxHeight(dp(140));
+        selectedPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        selectedPreview.setVisibility(selectedPhoto == null ? View.GONE : View.VISIBLE);
+        if (selectedPhoto != null) selectedPreview.setImageURI(selectedPhoto);
+        composerCard.addView(selectedPreview, fullWidth(dp(10)));
+        page.addView(composerCard, fullWidth(dp(16)));
+
+        TextView sorting = label("Les messages les plus appréciés apparaissent en premier", 13, soften(theme.text), Typeface.NORMAL);
+        page.addView(sorting, fullWidth(dp(10)));
+
+        messagesContainer = new LinearLayout(this);
+        messagesContainer.setOrientation(LinearLayout.VERTICAL);
+        page.addView(messagesContainer, fullWidth(0));
+        renderMessages();
+
+        FrameLayout root = new FrameLayout(this);
+        root.addView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
     }
 
-    private String resolveStartUrl(Intent intent) {
-        Uri deepLink = intent.getData();
-        if (deepLink != null && "mur-message.vercel.app".equals(deepLink.getHost())) return deepLink.toString();
-        return HOME_URL;
+    private void renderMessages() {
+        if (messagesContainer == null) return;
+        messagesContainer.removeAllViews();
+        List<Message> messages = database.getMessages();
+        if (messages.isEmpty()) {
+            LinearLayout empty = card(theme.surface);
+            TextView text = label("Le mur est prêt. Sois la première personne à laisser un message ✨", 16, theme.text, Typeface.NORMAL);
+            text.setGravity(Gravity.CENTER);
+            empty.addView(text, fullWidth(dp(26)));
+            messagesContainer.addView(empty, fullWidth(0));
+            return;
+        }
+        for (Message message : messages) addMessageCard(message);
     }
 
-    private void shareCurrentPage() {
-        String url = webView.getUrl() == null ? HOME_URL : webView.getUrl();
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, url);
-        startActivity(Intent.createChooser(share, getString(R.string.share)));
+    private void addMessageCard(Message message) {
+        LinearLayout card = card(theme.surface);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nickname = label(message.nickname, 15, theme.accent, Typeface.BOLD);
+        header.addView(nickname, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView time = label(android.text.format.DateUtils.getRelativeTimeSpanString(message.createdAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(), 12, soften(theme.text), Typeface.NORMAL);
+        header.addView(time);
+        card.addView(header, fullWidth(0));
+
+        if (!message.body.isEmpty()) {
+            TextView body = label(message.body, 17, theme.text, Typeface.NORMAL);
+            body.setLineSpacing(0, 1.2f);
+            card.addView(body, fullWidth(dp(10)));
+        }
+        if (message.photoUri != null && !message.photoUri.isEmpty()) {
+            ImageView photo = new ImageView(this);
+            photo.setAdjustViewBounds(true);
+            photo.setMaxHeight(dp(280));
+            photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            photo.setImageURI(Uri.parse(message.photoUri));
+            card.addView(photo, fullWidth(dp(10)));
+        }
+
+        HorizontalScrollView reactionScroll = new HorizontalScrollView(this);
+        reactionScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout reactions = new LinearLayout(this);
+        reactions.setGravity(Gravity.CENTER_VERTICAL);
+        for (Map.Entry<String, Integer> entry : message.reactions().entrySet()) {
+            Button reaction = button(entry.getKey() + " " + entry.getValue(), soften(theme.background), theme.text);
+            reaction.setOnClickListener(view -> {
+                database.addReaction(message.id, entry.getKey());
+                renderMessages();
+            });
+            reactions.addView(reaction, new LinearLayout.LayoutParams(dp(70), dp(40)));
+        }
+        Button addReaction = button("＋", theme.accent, theme.text == Color.WHITE ? Color.WHITE : theme.text);
+        addReaction.setContentDescription("Ajouter une réaction");
+        addReaction.setOnClickListener(view -> showReactionMenu(view, message.id));
+        reactions.addView(addReaction, new LinearLayout.LayoutParams(dp(48), dp(40)));
+        reactionScroll.addView(reactions);
+        card.addView(reactionScroll, fullWidth(dp(10)));
+        LinearLayout.LayoutParams params = fullWidth(dp(12));
+        messagesContainer.addView(card, params);
+    }
+
+    private void showReactionMenu(View anchor, long messageId) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        String[] emojis = {"👍", "❤️", "😂", "😮", "😢", "🎉", "🔥", "👏"};
+        for (String emoji : emojis) menu.getMenu().add(emoji);
+        menu.setOnMenuItemClickListener(item -> {
+            database.addReaction(messageId, item.getTitle().toString());
+            renderMessages();
+            return true;
+        });
+        menu.show();
+    }
+
+    private void publishMessage() {
+        String text = composer.getText().toString().trim();
+        if (text.isEmpty() && selectedPhoto == null) {
+            Toast.makeText(this, "Ajoute un texte ou une photo", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        database.addMessage(text, selectedPhoto == null ? null : selectedPhoto.toString());
+        composer.setText("");
+        selectedPhoto = null;
+        NotificationHelper.show(this, "Message publié", "Ton message est maintenant sur le mur.");
+        buildUi();
+    }
+
+    private void openPhotoPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        startActivityForResult(intent, PICK_IMAGE);
     }
 
     @Override
-    public void onBackPressed() {
-        if (webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        selectedPhoto = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(selectedPhoto, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+        }
+        if (selectedPreview != null) {
+            selectedPreview.setImageURI(selectedPhoto);
+            selectedPreview.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 88), 500);
+        }
+    }
+
+    private TextView label(String text, int size, int color, int style) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setTypeface(Typeface.DEFAULT, style);
+        return view;
+    }
+
+    private Button button(String text, int background, int foreground) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextSize(13);
+        button.setTextColor(foreground);
+        button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setPadding(dp(8), 0, dp(8), 0);
+        button.setBackground(round(background, dp(14)));
+        return button;
+    }
+
+    private LinearLayout card(int background) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(12));
+        card.setBackground(round(background, dp(20)));
+        return card;
+    }
+
+    private GradientDrawable round(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(radius);
+        return drawable;
+    }
+
+    private LinearLayout.LayoutParams fullWidth(int bottomMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, 0, 0, bottomMargin);
+        return params;
+    }
+
+    private int soften(int color) {
+        return Color.argb(170, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }
